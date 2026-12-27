@@ -97,7 +97,7 @@ const claudeNet=room=>({async join(name){const r=await room.join(name);let keys=
 const serverNet={join:name=>new Promise((ok,no)=>{
   let token,last,cb,peers=[],busy=false,again=false,es=new EventSource('api/room?name='+name);
   const send=async()=>{if(!token||!last)return;if(busy){again=true;return}busy=true;
-    try{await fetch('api/presence',{method:'POST',body:JSON.stringify({name,token,presence:last})})}catch{}busy=false;if(again){again=false;send()}};
+    let ok=false;try{ok=(await fetch('api/presence',{method:'POST',body:JSON.stringify({name,token,presence:last})})).ok}catch{}busy=false;if(again){again=false;send()}else if(!ok&&es.readyState!==2)setTimeout(send,700)};
   const h={set(x){last=x;send()},on(f){cb=f;f(peers)},leave(){es.close()}};
   const t=setTimeout(()=>{es.close();no()},8000);
   es.onmessage=e=>{const m=JSON.parse(e.data);if(m.token){token=m.token;clearTimeout(t);send();ok(h)}else{peers=m.peers;cb&&cb(peers)}};
@@ -111,9 +111,13 @@ const phpNet={async join(name){
     busy=false;if(off)return;if(again){again=false;poll()}else timer=setTimeout(poll,1000);return ok};
   if(!await poll()){off=true;clearTimeout(timer);throw 0}
   return{set(x){last=x;poll()},on(f){cb=f;f(peers)},leave(){off=true;clearTimeout(timer);fetch('api.php',{method:'POST',body:body({leave:true}),keepalive:true}).catch(()=>{})}}}};
-let net=null,netKind='søger';
+let net=null,netKind='søger',ver='';
+const fetchVer=async()=>{try{const r=await fetch('api/version',{cache:'no-store'});return r.ok?await r.text():''}catch{return''}};
+const newer=async()=>{if(netKind!=='server'||!ver)return;const v=await fetchVer();if(!v||v===ver)return;
+  if(R&&!(S&&S.phase==='lobby'))return;if(!R&&$('kode')&&$('kode').value)return;if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
+setInterval(newer,20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)newer()});
 (async()=>{
-  if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server'}}catch{}
+  if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server';ver=await fetchVer()}}catch{}
   if(!window.claude&&!net)try{const r=await fetch('api.php?ping');if(r.ok&&await r.json()==='loppefund'){net=phpNet;netKind='server'}}catch{}
   if(!net&&window.claude?.use)try{const r=await claude.use('room');if(r){net=claudeNet(r);netKind='claude'}}catch{}
   if(!net)netKind='ingen';
@@ -128,10 +132,14 @@ const names={};
 const okState=s=>s&&typeof s==='object'&&Number.isFinite(s.v)&&typeof s.host==='string'&&['lobby','ask','show','end'].includes(s.phase)&&Array.isArray(s.q)&&s.q.every(i=>BODER[i])&&Array.isArray(s.res)&&s.sc&&s.bu&&s.best&&s.n&&(s.phase!=='ask'&&s.phase!=='show'||s.q[s.r]!==undefined);
 const players=()=>{const m=new Map();for(const p of peers){const x=p.presence;if(x&&typeof x.pid==='string'&&typeof x.name==='string')m.set(x.pid,x)}m.set(pid,me);return[...m.values()].sort((a,b)=>a.pid<b.pid?-1:1).slice(0,12)};
 const host=()=>S&&S.host===pid;
+const judge=(q,a)=>{const t=String(a.t).trim().slice(0,60);return lookup(q,t)||(t&&TIER[a.v]?{name:t,t:a.v}:null)}; // en vært med ældre liste skal ikke afvise et godkendt svar
+let laid={}; // værtens kopi af rundens svar, så de overlever et kort netudfald
+const lay=()=>{for(const p of players())if(p.a&&p.a.k===key)laid[p.pid]=p};
+const inRound=()=>{const m=new Map(Object.entries(laid).filter(([,p])=>p.a.k===key));for(const p of players())if(!m.has(p.pid))m.set(p.pid,p);return[...m.values()]};
 const kOf=()=>S?S.g+'-'+S.phase+'-'+S.r:'';
 const send=()=>{me={pid,name:me.name,...(me.a?{a:me.a}:{}),...(host()?{S}:{})};R&&R.set(me)};
 const commit=x=>{S={...S,...x,v:S.v+1,host:pid};changed();send()};
-const changed=()=>{if(kOf()!==key){key=kOf();dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}}
+const changed=()=>{if(kOf()!==key){key=kOf();laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}}
   if(!solo)sess('spil',{code,S});draw()};
 const fresh=()=>({v:1,host:pid,phase:'lobby',g:Math.random().toString(36).slice(2,6),r:0,q:[],sc:{},bu:{},best:{},res:[],n:{},d:cfg.d});
 
@@ -157,7 +165,7 @@ function start(){const used=local('brugt')||[];let pool=BODER.map((_,i)=>i).filt
   const q=pool.slice(0,cfg.n);local('brugt',[...used,...q].slice(-40));
   commit({...fresh(),v:S.v,phase:'ask',q,d:cfg.d})}
 function score(){const q=S.q[S.r],k=kOf(),got=[];
-  for(const p of players()){const a=p.a&&p.a.k===k?lookup(q,String(p.a.t).slice(0,60)):null;got.push({p,a,b:!!(a&&p.a.b&&!S.bu[p.pid])})}
+  for(const p of inRound()){const a=p.a&&p.a.k===k?judge(q,p.a):null;got.push({p,a,b:!!(a&&p.a.b&&!S.bu[p.pid])})}
   const sc={...S.sc},bu={...S.bu},best={...S.best},n={...S.n};
   const res=got.map(({p,a,b})=>{const id=p.pid,same=a?got.filter(g=>g.a&&g.a.name===a.name).length:0;
     const pts=a?(b?(same>1?0:KR[a.t]*2):Math.round(KR[a.t]/same)):0;
@@ -171,9 +179,9 @@ setInterval(()=>{if(!R||!S)return;const now=Date.now(),ps=players();
   if(ps.some(p=>p.pid===S.host))seen=now;
   const i=ps.filter(p=>p.pid!==S.host).findIndex(p=>p.pid===pid),timed=S.phase==='ask'||S.phase==='show';
   if(!host()&&i>=0&&(now-seen>3000+i*2500||(timed&&now>dl+5000+i*3000))){seen=now;commit({});return} // værten er væk: overtag
-  if(S.phase==='ask'){
+  if(S.phase==='ask'){lay();
     if(now>=dl&&!mine()){const f=$('svar');if(f&&f.value&&dl!==tried){tried=dl;answer(f.value)}}
-    if(host()&&(now>dl+1500||ps.every(p=>p.a&&p.a.k===key)))score();
+    if(host()&&(now>dl+2500||ps.every(p=>laid[p.pid])))score();
   }else if(S.phase==='show'&&host()&&now>dl)next();
   const b=$('tid');if(b)b.style.width=Math.max(0,Math.min(100,(dl-now)/(S.phase==='ask'?S.d:14)/10))+'%';
   const c=$('sek');if(c)c.textContent=Math.max(0,Math.ceil((dl-now)/1000))+' sek.';
@@ -182,7 +190,7 @@ let byd=false,tried=0,view='';
 const mine=()=>me.a&&me.a.k===key;
 function answer(t){const a=lookup(S.q[S.r],t);
   if(!a){note=t.trim()?'„'+t.trim().slice(0,40)+'“ er ikke på vores liste. Prøv et andet fund.':'Skriv et svar først.';const m=$('besked');if(m)m.textContent=note;$('svar')?.select();return}
-  me.a={k:key,t:a.name,b:byd};send();draw()}
+  me.a={k:key,t:a.name,v:a.t,b:byd};send();draw()}
 
 /* ---------- Skærme ---------- */
 const scale=()=>`<div class="scale">${TIER.map((n,i)=>`<div>${pic(i)}<span class="num">${KR[i]} kr.</span>${n}</div>`).join('')}</div>`;
@@ -215,7 +223,7 @@ function draw(){if(!R||!S)return;const h=host();
   }else if(S.phase==='ask'){const m=mine();
     if(show(key+!!m,`<div class="top"><span>Spørgsmål ${S.r+1} af ${S.q.length}</span><span id="sek"></span></div><div class="bar"><i id="tid"></i></div>
       <h2>${esc(BODER[S.q[S.r]][0])}</h2>
-      ${m?`<div class="find me pop" style="margin-top:24px">${pic(lookup(S.q[S.r],me.a.t)?.t||0)}<div><b>${esc(me.a.t)}</b><small>${me.a.b?'Du har budt op. Nu må ingen andre have det.':'Dit fund er lagt på bordet.'}</small></div></div>`
+      ${m?`<div class="find me pop" style="margin-top:24px">${pic(TIER[me.a.v]?me.a.v:0)}<div><b>${esc(me.a.t)}</b><small>${me.a.b?'Du har budt op. Nu må ingen andre have det.':'Dit fund er lagt på bordet.'}</small></div></div>`
       :`<form id="f"><div class="row"><input id="svar" class="grow" style="width:auto" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dit svar" placeholder="Skriv ét svar"><button>Læg på bordet</button></div>
       ${solo?'':`<button type="button" id="byd" class="alt" aria-pressed="${byd}" ${S.bu[pid]?'disabled':''}>${S.bu[pid]?'Du har allerede budt op':'Byd op: dobbelt eller 0 kr.'}</button>`}</form><p class="msg" id="besked" role="status">${esc(note)}</p>`}
       ${solo?'':'<p>Har lagt et fund på bordet:</p><ul class="pl" id="pl"></ul>'}<button class="link" id="ud">Forlad boden</button>`)){

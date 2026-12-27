@@ -1,9 +1,10 @@
 // Loppefund-server. Ingen pakker: kør "node server.js" og åbn http://localhost:3000
 // Serveren sender kun hver spillers tilstand rundt i rummet; selve spillet kører i browseren.
-const http = require('http'), fs = require('fs'), path = require('path'), { randomBytes } = require('crypto');
+const http = require('http'), fs = require('fs'), path = require('path'), { randomBytes, createHash } = require('crypto');
 const PORT = process.env.PORT || 3000, MAX_PEERS = 12, MAX_ROOMS = 500;
 const FILES = { '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'], '/data.js': ['data.js', 'text/javascript'] };
 const rooms = new Map(); // navn -> Map(token -> {id, res, presence})
+const VERSION = createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'index.html'))).update(fs.readFileSync(path.join(__dirname, 'data.js'))).digest('hex').slice(0, 12);
 const id = n => randomBytes(n).toString('hex');
 
 function broadcast(name) {
@@ -23,6 +24,7 @@ http.createServer((req, res) => {
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') return end(res, 200, 'loppefund');
+  if (req.method === 'GET' && url.pathname === '/api/version') { res.setHeader('Cache-Control', 'no-store'); return end(res, 200, VERSION); }
   if (req.method === 'GET' && url.pathname === '/api/room') {
     const name = url.searchParams.get('name') || '';
     if (!/^loppe-[a-z]{4}$/.test(name)) return end(res, 400);
