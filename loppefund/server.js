@@ -20,6 +20,7 @@ http.createServer((req, res) => {
     const [f, type] = FILES[url.pathname];
     return fs.readFile(path.join(__dirname, f), (e, buf) => {
       if (e) return end(res, 500, 'Filen mangler');
+      if (f === 'index.html') buf = buf.toString().replace('LOPPE_V=""', `LOPPE_V="${VERSION}"`).replace('src="data.js"', `src="data.js?v=${VERSION}"`);
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(buf);
     });
   }
@@ -28,6 +29,7 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/room') {
     const name = url.searchParams.get('name') || '';
     if (!/^loppe-[a-z]{4}$/.test(name)) return end(res, 400);
+    if (url.searchParams.get('v') !== VERSION) return end(res, 409, 'Siden er en anden version. Hent den igen.'); // alle i en bod skal have samme version
     if (!rooms.has(name)) { if (rooms.size >= MAX_ROOMS) return end(res, 503); rooms.set(name, new Map()); }
     const room = rooms.get(name);
     if (room.size >= MAX_PEERS) return end(res, 503);

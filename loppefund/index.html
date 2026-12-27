@@ -43,8 +43,8 @@ label{font-weight:600;display:block}
 @media(max-width:460px){.find{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px}.find svg{width:44px;height:44px}.tag{font-size:20px}.scale{font-size:13px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div class="awn" aria-hidden="true"></div><main id="app"></main>
-<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button></footer>
-<script src="data.js"></script>
+<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small>Version 1.2.3</small></footer>
+<script>window.LOPPE_V="";/* serveren skriver sidens version her */</script><script src="data.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i),app=$('app');
@@ -96,7 +96,7 @@ const claudeNet=room=>({async join(name){const r=await room.join(name);let keys=
   set(x){const patch={...x};for(const k of keys)if(!(k in x))patch[k]=null;keys=Object.keys(x);r.presence(patch).catch(()=>{})},
   on(f){r.onPeers(c=>f(c.peers),()=>lost())},leave(){r.leave().catch(()=>{})}}}});
 const serverNet={join:name=>new Promise((ok,no)=>{
-  let token,last,cb,peers=[],busy=false,again=false,es=new EventSource('api/room?name='+name);
+  let token,last,cb,peers=[],busy=false,again=false,es=new EventSource('api/room?name='+name+'&v='+ver);
   const send=async()=>{if(!token||!last)return;if(busy){again=true;return}busy=true;
     let ok=false;try{ok=(await fetch('api/presence',{method:'POST',body:JSON.stringify({name,token,presence:last})})).ok}catch{}busy=false;if(again){again=false;send()}else if(!ok&&es.readyState!==2)setTimeout(send,700)};
   const h={set(x){last=x;send()},on(f){cb=f;f(peers)},leave(){es.close()}};
@@ -112,8 +112,12 @@ const phpNet={async join(name){
     busy=false;if(off)return;if(again){again=false;poll()}else timer=setTimeout(poll,1000);return ok};
   if(!await poll()){off=true;clearTimeout(timer);throw 0}
   return{set(x){last=x;poll()},on(f){cb=f;f(peers)},leave(){off=true;clearTimeout(timer);fetch('api.php',{method:'POST',body:body({leave:true}),keepalive:true}).catch(()=>{})}}}};
-let net=null,netKind='søger',ver='';
+let net=null,netKind='søger',ver=window.LOPPE_V||'';
 const fetchVer=async()=>{try{const r=await fetch('api/version',{cache:'no-store'});return r.ok?await r.text():''}catch{return''}};
+const renew=async spil=>{ // true, hvis siden er for gammel og bliver hentet igen
+  if(netKind!=='server'||!ver)return false;const v=await fetchVer();if(!v||v===ver)return false;
+  if(sess('hentet')===v){home('Siden er en ældre version. Luk den helt, og åbn den igen.');return true}
+  sess('hentet',v);sess('spil',spil);away=true;location.reload();return true};
 const newer=async()=>{if(netKind!=='server'||!ver)return;const v=await fetchVer();if(!v||v===ver)return;
   if(R&&!(S&&S.phase==='lobby'))return;if(!R&&$('kode')&&$('kode').value)return;if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
 $('opdater').onclick=async()=>{const b=$('opdater');b.textContent='Leder efter ny version …';const v=await fetchVer(); // et spil i gang fortsætter efter genindlæsning
@@ -121,7 +125,7 @@ $('opdater').onclick=async()=>{const b=$('opdater');b.textContent='Leder efter n
   if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
 setInterval(newer,20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)newer()});
 (async()=>{
-  if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server';ver=await fetchVer()}}catch{}
+  if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server'}}catch{}
   if(!window.claude&&!net)try{const r=await fetch('api.php?ping');if(r.ok&&await r.json()==='loppefund'){net=phpNet;netKind='server'}}catch{}
   if(!net&&window.claude?.use)try{const r=await claude.use('room');if(r){net=claudeNet(r);netKind='claude'}}catch{}
   if(!net)netKind='ingen';
@@ -159,10 +163,10 @@ async function enter(c,create,saved){
     if(create)S=fresh();
     r.on(ps=>{if(R===r)onPeers(ps)});send();
     if(S)changed();else setTimeout(()=>{if(R!==r||S)return;if(okState(saved)){S={...saved,host:pid,v:saved.v+1};changed();send()}else{leave();home('Der er ingen bod med koden '+c+'.')}},saved?3000:6000);
-  }catch{R=null;sess('spil',null);home('Kunne ikke komme ind i boden. Prøv igen.')}}
+  }catch{R=null;sess('spil',null);if(solo||!await renew(create?null:{code:c,S:saved||null}))home('Kunne ikke komme ind i boden. Prøv igen.')}}
 function leave(){R&&R.leave();R=null;S=null;key='';solo=false;me={name:me.name};sess('spil',null)}
 let away=false;addEventListener('pagehide',()=>away=true);addEventListener('beforeunload',()=>{away=true;setTimeout(()=>away=false,3000)});addEventListener('pageshow',()=>away=false);
-function lost(){if(R&&!away){leave();home('Forbindelsen blev afbrudt. Gå ind i boden igen med koden.')}}
+async function lost(){if(R&&!away){const spil={code,S};R.leave();if(await renew(spil))return;leave();home('Forbindelsen blev afbrudt. Gå ind i boden igen med koden.')}}
 
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const setList=()=>{const u=local('brugt');return Array.isArray(u)?u.filter(i=>BODER[i]):[]}; // spørgsmål set på denne telefon, nyeste sidst
