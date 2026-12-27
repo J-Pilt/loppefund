@@ -1,0 +1,52 @@
+// Loppefund-server. Ingen pakker: kør "node server.js" og åbn http://localhost:3000
+// Serveren sender kun hver spillers tilstand rundt i rummet; selve spillet kører i browseren.
+const http = require('http'), fs = require('fs'), path = require('path'), { randomBytes } = require('crypto');
+const PORT = process.env.PORT || 3000, MAX_PEERS = 12, MAX_ROOMS = 500;
+const FILES = { '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'], '/data.js': ['data.js', 'text/javascript'] };
+const rooms = new Map(); // navn -> Map(token -> {id, res, presence})
+const id = n => randomBytes(n).toString('hex');
+
+function broadcast(name) {
+  const room = rooms.get(name); if (!room) return;
+  const msg = 'data: ' + JSON.stringify({ peers: [...room.values()].map(p => ({ peer: p.id, presence: p.presence })) }) + '\n\n';
+  for (const p of room.values()) p.res.write(msg);
+}
+const end = (res, code, body = '') => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(body); };
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
+    const [f, type] = FILES[url.pathname];
+    return fs.readFile(path.join(__dirname, f), (e, buf) => {
+      if (e) return end(res, 500, 'Filen mangler');
+      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(buf);
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/ping') return end(res, 200, 'loppefund');
+  if (req.method === 'GET' && url.pathname === '/api/room') {
+    const name = url.searchParams.get('name') || '';
+    if (!/^loppe-[a-z]{4}$/.test(name)) return end(res, 400);
+    if (!rooms.has(name)) { if (rooms.size >= MAX_ROOMS) return end(res, 503); rooms.set(name, new Map()); }
+    const room = rooms.get(name);
+    if (room.size >= MAX_PEERS) return end(res, 503);
+    const token = id(12), me = { id: id(5), res, presence: {} };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    room.set(token, me);
+    res.write('data: ' + JSON.stringify({ token }) + '\n\n');
+    const beat = setInterval(() => res.write(': hej\n\n'), 20000);
+    req.on('close', () => { clearInterval(beat); room.delete(token); if (!room.size) rooms.delete(name); else broadcast(name); });
+    return broadcast(name);
+  }
+  if (req.method === 'POST' && url.pathname === '/api/presence') {
+    let body = '', big = false; req.setEncoding('utf8');
+    req.on('data', d => { if ((body += d).length > 8192 && !big) { big = true; end(res, 413); req.destroy(); } });
+    return req.on('end', () => {
+      if (big) return;
+      let m; try { m = JSON.parse(body); } catch { return end(res, 400); }
+      const p = rooms.get(m?.name)?.get(m?.token);
+      if (!p || !m.presence || typeof m.presence !== 'object') return end(res, 404);
+      p.presence = m.presence; end(res, 204); broadcast(m.name);
+    });
+  }
+  end(res, 404, 'Findes ikke');
+}).listen(PORT, () => console.log('Loppefund kører på http://localhost:' + PORT));

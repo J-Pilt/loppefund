@@ -1,0 +1,15 @@
+name: Loppefund
+version: "1.0.0"
+slug: loppefund
+description: Dansk partyquiz, hvor sjældne svar er mest værd
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: true
+ports:
+  3200/tcp: 3200
+ports_description:
+  3200/tcp: Spillets webside
+watchdog: "http://[HOST]:[PORT:3200]/api/ping"
