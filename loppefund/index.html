@@ -43,7 +43,7 @@ label{font-weight:600;display:block}
 @media(max-width:460px){.find{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px}.find svg{width:44px;height:44px}.tag{font-size:20px}.scale{font-size:13px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div class="awn" aria-hidden="true"></div><main id="app"></main>
-<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small>Version 1.2.4</small></footer>
+<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small><span id="antal"></span>Version 1.2.5</small></footer>
 <script>window.LOPPE_V="";/* serveren skriver sidens version her */</script><script src="data.js"></script>
 <script>
 {
@@ -123,12 +123,16 @@ const newer=async()=>{if(netKind!=='server'||!ver)return;const v=await fetchVer(
 $('opdater').onclick=async()=>{const b=$('opdater');b.textContent='Leder efter ny version …';const v=await fetchVer(); // et spil i gang fortsætter efter genindlæsning
   if(v&&v===ver){b.textContent='Du har den nyeste version';setTimeout(()=>b.textContent='Opdatér appen',3000);return}
   if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
+// tæller for færdige spil; serveren tæller hvert spil én gang
+const tally=async g=>{if(netKind!=='server'||!ver)return;try{const r=await fetch('api/spil',g?{method:'POST',body:g}:{cache:'no-store'});const n=r.ok?+await r.text():NaN;
+  if(Number.isInteger(n))$('antal').textContent=n.toLocaleString('da-DK')+' spil spillet i alt · '}catch{}};
 setInterval(newer,20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)newer()});
 (async()=>{
   if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server'}}catch{}
   if(!window.claude&&!net)try{const r=await fetch('api.php?ping');if(r.ok&&await r.json()==='loppefund'){net=phpNet;netKind='server'}}catch{}
   if(!net&&window.claude?.use)try{const r=await claude.use('room');if(r){net=claudeNet(r);netKind='claude'}}catch{}
   if(!net)netKind='ingen';
+  tally();
   const s=sess('spil');
   if(net&&s&&s.code&&!R)enter(s.code,false,s.S);else if(!R)home();
 })();
@@ -151,7 +155,7 @@ const commit=x=>{S={...S,...x,v:S.v+1,host:pid};changed();send()};
 const changed=()=>{if(kOf()!==key){
     // runden blev gjort op, før svaret blev sendt: det, der står i feltet, tæller stadig
     if(S.phase==='show'&&key===askKey()&&me.a?.k!==key){const f=$('svar'),a=f&&lookup(S.q[S.r],f.value);if(a){me.a={k:key,t:a.name,v:a.t,b:byd};setTimeout(send)}}
-    key=kOf();if(S.phase!=='show')laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
+    key=kOf();if(S.phase!=='show')laid={};if(S.phase==='end'){if(host())tally(S.g);else setTimeout(tally,1500)}dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
   if(!solo)sess('spil',{code,S});draw()};
 const fresh=()=>({v:1,host:pid,phase:'lobby',g:Math.random().toString(36).slice(2,6),r:0,q:[],sc:{},bu:{},best:{},res:[],n:{},d:cfg.d});
 

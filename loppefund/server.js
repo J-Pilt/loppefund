@@ -3,6 +3,20 @@
 const http = require('http'), fs = require('fs'), path = require('path'), { randomBytes, createHash } = require('crypto');
 const PORT = process.env.PORT || 3000, MAX_PEERS = 12, MAX_ROOMS = 500;
 const FILES = { '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'], '/data.js': ['data.js', 'text/javascript'] };
+// Antal færdige spil gemmes i /data, som Home Assistant bevarer ved opdateringer
+const DATA = process.env.DATA_DIR || (fs.existsSync('/data') ? '/data' : __dirname), TALLY = path.join(DATA, 'spil.json');
+if (process.env.RUN_AS && process.getuid() === 0) { // startes som root for at få lov at skrive i /data, og fortsætter så uden rettigheder
+  try { for (const f of [DATA, TALLY]) if (fs.existsSync(f)) { const u = +process.env.RUN_AS; fs.chownSync(f, u, u); } } catch (e) { console.error(e.message); }
+  const u = +process.env.RUN_AS; process.setgroups([u]); process.setgid(u); process.setuid(u);
+}
+try { fs.accessSync(DATA, fs.constants.W_OK); console.log('Tælleren gemmes i ' + DATA); } catch { console.error('Kan ikke skrive i ' + DATA + ': tælleren nulstilles ved genstart'); }
+let tally = { antal: 0, sidste: [] };
+try { const t = JSON.parse(fs.readFileSync(TALLY, 'utf8')); if (Number.isInteger(t.antal) && Array.isArray(t.sidste)) tally = t; } catch (e) { if (e.code !== 'ENOENT') { console.error('Tælleren kunne ikke læses:', e.message); try { fs.renameSync(TALLY, TALLY + '.fejl'); } catch {} } }
+function played(g) {
+  if (tally.sidste.includes(g)) return;
+  tally = { antal: tally.antal + 1, sidste: [...tally.sidste, g].slice(-200) };
+  try { fs.writeFileSync(TALLY + '.ny', JSON.stringify(tally)); fs.renameSync(TALLY + '.ny', TALLY); } catch (e) { console.error('Tælleren kunne ikke gemmes:', e.message); }
+}
 const rooms = new Map(); // navn -> Map(token -> {id, res, presence})
 const VERSION = createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'index.html'))).update(fs.readFileSync(path.join(__dirname, 'data.js'))).digest('hex').slice(0, 12);
 const id = n => randomBytes(n).toString('hex');
@@ -26,6 +40,13 @@ http.createServer((req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/ping') return end(res, 200, 'loppefund');
   if (req.method === 'GET' && url.pathname === '/api/version') { res.setHeader('Cache-Control', 'no-store'); return end(res, 200, VERSION); }
+  if (url.pathname === '/api/spil' && (req.method === 'GET' || req.method === 'POST')) {
+    let g = ''; req.setEncoding('utf8'); req.on('data', d => { if ((g += d).length > 20) req.destroy(); });
+    return req.on('end', () => {
+      if (req.method === 'POST') { if (!/^[a-z0-9]{1,8}$/.test(g)) return end(res, 400); played(g); }
+      res.setHeader('Cache-Control', 'no-store'); end(res, 200, String(tally.antal));
+    });
+  }
   if (req.method === 'GET' && url.pathname === '/api/room') {
     const name = url.searchParams.get('name') || '';
     if (!/^loppe-[a-z]{4}$/.test(name)) return end(res, 400);
