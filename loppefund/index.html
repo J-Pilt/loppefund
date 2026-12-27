@@ -43,6 +43,7 @@ label{font-weight:600;display:block}
 @media(max-width:460px){.find{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px}.find svg{width:44px;height:44px}.tag{font-size:20px}.scale{font-size:13px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div class="awn" aria-hidden="true"></div><main id="app"></main>
+<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button></footer>
 <script src="data.js"></script>
 <script>
 {
@@ -115,6 +116,9 @@ let net=null,netKind='søger',ver='';
 const fetchVer=async()=>{try{const r=await fetch('api/version',{cache:'no-store'});return r.ok?await r.text():''}catch{return''}};
 const newer=async()=>{if(netKind!=='server'||!ver)return;const v=await fetchVer();if(!v||v===ver)return;
   if(R&&!(S&&S.phase==='lobby'))return;if(!R&&$('kode')&&$('kode').value)return;if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
+$('opdater').onclick=async()=>{const b=$('opdater');b.textContent='Leder efter ny version …';const v=await fetchVer(); // et spil i gang fortsætter efter genindlæsning
+  if(v&&v===ver){b.textContent='Du har den nyeste version';setTimeout(()=>b.textContent='Opdatér appen',3000);return}
+  if($('navn'))local('navn',$('navn').value.trim().slice(0,16));location.reload()};
 setInterval(newer,20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)newer()});
 (async()=>{
   if(!window.claude)try{const r=await fetch('api/ping');if(r.ok&&await r.text()==='loppefund'){net=serverNet;netKind='server';ver=await fetchVer()}}catch{}
@@ -137,9 +141,9 @@ let laid={}; // værtens kopi af rundens svar, så de overlever et kort netudfal
 const lay=()=>{for(const p of players())if(p.a&&p.a.k===key)laid[p.pid]=p};
 const inRound=()=>{const m=new Map(Object.entries(laid).filter(([,p])=>p.a.k===key));for(const p of players())if(!m.has(p.pid))m.set(p.pid,p);return[...m.values()]};
 const kOf=()=>S?S.g+'-'+S.phase+'-'+S.r:'';
-const send=()=>{me={pid,name:me.name,...(me.a?{a:me.a}:{}),...(host()?{S}:{})};R&&R.set(me)};
+const send=()=>{me={pid,name:me.name,...(me.a?{a:me.a}:{}),...(!S||S.phase==='lobby'||S.phase==='end'?{u:setList()}:{}),...(host()?{S}:{})};R&&R.set(me)};
 const commit=x=>{S={...S,...x,v:S.v+1,host:pid};changed();send()};
-const changed=()=>{if(kOf()!==key){key=kOf();laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}}
+const changed=()=>{if(kOf()!==key){key=kOf();laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
   if(!solo)sess('spil',{code,S});draw()};
 const fresh=()=>({v:1,host:pid,phase:'lobby',g:Math.random().toString(36).slice(2,6),r:0,q:[],sc:{},bu:{},best:{},res:[],n:{},d:cfg.d});
 
@@ -160,10 +164,15 @@ function leave(){R&&R.leave();R=null;S=null;key='';solo=false;me={name:me.name};
 let away=false;addEventListener('pagehide',()=>away=true);addEventListener('beforeunload',()=>{away=true;setTimeout(()=>away=false,3000)});addEventListener('pageshow',()=>away=false);
 function lost(){if(R&&!away){leave();home('Forbindelsen blev afbrudt. Gå ind i boden igen med koden.')}}
 
-function start(){const used=local('brugt')||[];let pool=BODER.map((_,i)=>i).filter(i=>!used.includes(i));if(pool.length<cfg.n)pool=BODER.map((_,i)=>i);
-  for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}
-  const q=pool.slice(0,cfg.n);local('brugt',[...used,...q].slice(-40));
-  commit({...fresh(),v:S.v,phase:'ask',q,d:cfg.d})}
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const setList=()=>{const u=local('brugt');return Array.isArray(u)?u.filter(i=>BODER[i]):[]}; // spørgsmål set på denne telefon, nyeste sidst
+const markSeen=i=>local('brugt',[...setList().filter(x=>x!==i),i]);
+function pick(n){ // først tilfældige, som ingen ved boden har set; derefter tilfældige blandt dem, det er længst siden
+  const last=new Map();for(const u of [setList(),...players().map(p=>p.u)])if(Array.isArray(u))u.forEach((q,i)=>last.set(q,Math.min(last.get(q)??999,u.length-i)));
+  const all=shuffle(BODER.map((_,i)=>i)),q=all.filter(i=>!last.has(i)).slice(0,n);
+  if(q.length<n){const old=all.filter(i=>last.has(i)).sort((a,b)=>last.get(b)-last.get(a));q.push(...shuffle(old.slice(0,Math.max(n,old.length>>1))).slice(0,n-q.length))}
+  return shuffle(q)}
+function start(){commit({...fresh(),v:S.v,phase:'ask',q:pick(cfg.n),d:cfg.d})}
 function score(){const q=S.q[S.r],k=kOf(),got=[];
   for(const p of inRound()){const a=p.a&&p.a.k===k?judge(q,p.a):null;got.push({p,a,b:!!(a&&p.a.b&&!S.bu[p.pid])})}
   const sc={...S.sc},bu={...S.bu},best={...S.best},n={...S.n};
