@@ -76,13 +76,17 @@ ${Array.from({length:8},(_,i)=>`<path d="M${40+i*55} 50h55v52a27.5 27.5 0 0 1-55
 /* ---------- Svar ---------- */
 const norm=s=>String(s).toLowerCase().replace(/æ/g,'ae').replace(/ø/g,'oe').replace(/å/g,'aa').normalize('NFD').replace(/[^a-z0-9]/g,'');
 const SETS=BODER.map(b=>{const m=new Map();b.slice(1).forEach((s,t)=>s.split(',').forEach(e=>{const n=e.split('/');n.forEach(a=>{if(!m.has(norm(a)))m.set(norm(a),{name:n[0],t})})}));return m});
-const near=(a,b)=>{ // højst én slåfejl
-  if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;
-  let i=0;while(i<a.length&&a[i]===b[i])i++;
-  const x=a.slice(i),y=b.slice(i);
-  return x.slice(1)===y.slice(1)||x===y.slice(1)||x.slice(1)===y||(x[0]===y[1]&&x[1]===y[0]&&x.slice(2)===y.slice(2))};
-const lookup=(q,s)=>{const n=norm(s),m=SETS[q];if(!n||!m)return null;if(m.has(n))return m.get(n);if(n.length<5)return null;
-  const hits=new Set();for(const[k,v]of m)if(k.length>4&&near(n,k))hits.add(v.name);
+const dist=(a,b)=>{ // antal slåfejl; to ombyttede bogstaver tæller som én
+  const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;
+  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]!==b[j-1]));
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1)}
+  return d[a.length][b.length]};
+const slack=n=>n<5?0:n<14?1:n<20?2:3; // lange svar må have flere slåfejl
+const lookup=(q,s)=>{const n=norm(s).slice(0,60),m=SETS[q];if(!n||!m)return null;if(m.has(n))return m.get(n);
+  let best=9,hits=new Set();
+  for(const[k,v]of m){const max=slack(Math.min(k.length,n.length));if(!max||Math.abs(k.length-n.length)>max)continue;
+    const d=dist(n,k);if(d>max||d>best)continue;if(d<best){best=d;hits=new Set()}hits.add(v.name)}
   return hits.size===1?m.get(norm([...hits][0])):null};
 
 /* ---------- Forbindelser: Claude-rum, egen server eller alene ---------- */
