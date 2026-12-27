@@ -150,7 +150,7 @@ function lost(){if(R&&!away){leave();home('Forbindelsen blev afbrudt. Gå ind i 
 
 function start(){const used=local('brugt')||[];let pool=BODER.map((_,i)=>i).filter(i=>!used.includes(i));if(pool.length<cfg.n)pool=BODER.map((_,i)=>i);
   for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}
-  const q=pool.slice(0,cfg.n);local('brugt',[...used,...q].slice(-18));
+  const q=pool.slice(0,cfg.n);local('brugt',[...used,...q].slice(-40));
   commit({...fresh(),v:S.v,phase:'ask',q,d:cfg.d})}
 function score(){const q=S.q[S.r],k=kOf(),got=[];
   for(const p of players()){const a=p.a&&p.a.k===k?lookup(q,String(p.a.t).slice(0,60)):null;got.push({p,a,b:!!(a&&p.a.b&&!S.bu[p.pid])})}
