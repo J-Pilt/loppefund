@@ -43,7 +43,7 @@ label{font-weight:600;display:block}
 @media(max-width:460px){.find{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px}.find svg{width:44px;height:44px}.tag{font-size:20px}.scale{font-size:13px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div class="awn" aria-hidden="true"></div><main id="app"></main>
-<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small>Version 1.2.3</small></footer>
+<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small>Version 1.2.4</small></footer>
 <script>window.LOPPE_V="";/* serveren skriver sidens version her */</script><script src="data.js"></script>
 <script>
 {
@@ -142,12 +142,16 @@ const players=()=>{const m=new Map();for(const p of peers){const x=p.presence;if
 const host=()=>S&&S.host===pid;
 const judge=(q,a)=>{const t=String(a.t).trim().slice(0,60);return lookup(q,t)||(t&&TIER[a.v]?{name:t,t:a.v}:null)}; // en vært med ældre liste skal ikke afvise et godkendt svar
 let laid={}; // værtens kopi af rundens svar, så de overlever et kort netudfald
-const lay=()=>{for(const p of players())if(p.a&&p.a.k===key)laid[p.pid]=p};
-const inRound=()=>{const m=new Map(Object.entries(laid).filter(([,p])=>p.a.k===key));for(const p of players())if(!m.has(p.pid))m.set(p.pid,p);return[...m.values()]};
+const askKey=()=>S.g+'-ask-'+S.r;
+const lay=()=>{const k=askKey();for(const p of players())if(p.a&&p.a.k===k)laid[p.pid]=p};
+const inRound=()=>{const m=new Map(Object.entries(laid).filter(([,p])=>p.a.k===askKey()));for(const p of players())if(!m.has(p.pid))m.set(p.pid,p);return[...m.values()]};
 const kOf=()=>S?S.g+'-'+S.phase+'-'+S.r:'';
 const send=()=>{me={pid,name:me.name,...(me.a?{a:me.a}:{}),...(!S||S.phase==='lobby'||S.phase==='end'?{u:setList()}:{}),...(host()?{S}:{})};R&&R.set(me)};
 const commit=x=>{S={...S,...x,v:S.v+1,host:pid};changed();send()};
-const changed=()=>{if(kOf()!==key){key=kOf();laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
+const changed=()=>{if(kOf()!==key){
+    // runden blev gjort op, før svaret blev sendt: det, der står i feltet, tæller stadig
+    if(S.phase==='show'&&key===askKey()&&me.a?.k!==key){const f=$('svar'),a=f&&lookup(S.q[S.r],f.value);if(a){me.a={k:key,t:a.name,v:a.t,b:byd};setTimeout(send)}}
+    key=kOf();if(S.phase!=='show')laid={};dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
   if(!solo)sess('spil',{code,S});draw()};
 const fresh=()=>({v:1,host:pid,phase:'lobby',g:Math.random().toString(36).slice(2,6),r:0,q:[],sc:{},bu:{},best:{},res:[],n:{},d:cfg.d});
 
@@ -177,14 +181,17 @@ function pick(n){ // først tilfældige, som ingen ved boden har set; derefter t
   if(q.length<n){const old=all.filter(i=>last.has(i)).sort((a,b)=>last.get(b)-last.get(a));q.push(...shuffle(old.slice(0,Math.max(n,old.length>>1))).slice(0,n-q.length))}
   return shuffle(q)}
 function start(){commit({...fresh(),v:S.v,phase:'ask',q:pick(cfg.n),d:cfg.d})}
-function score(){const q=S.q[S.r],k=kOf(),got=[];
-  for(const p of inRound()){const a=p.a&&p.a.k===k?judge(q,p.a):null;got.push({p,a,b:!!(a&&p.a.b&&!S.bu[p.pid])})}
-  const sc={...S.sc},bu={...S.bu},best={...S.best},n={...S.n};
+function score(pre={sc:S.sc,bu:S.bu,best:S.best,n:S.n}){const q=S.q[S.r],k=askKey(),got=[]; // pre: stillingen før runden, så den kan gøres op igen
+  lay();for(const r of S.phase==='show'?S.res:[])if(r[1]&&!laid[r[0]])laid[r[0]]={pid:r[0],name:S.n[r[0]]||'Gæst',a:{k,t:r[1],v:r[2],b:!!r[5]}};
+  for(const p of inRound()){const a=p.a&&p.a.k===k?judge(q,p.a):null;got.push({p,a,b:!!(a&&p.a.b&&!pre.bu[p.pid])})}
+  const sc={...pre.sc},bu={...pre.bu},best={...pre.best},n={...pre.n};
   const res=got.map(({p,a,b})=>{const id=p.pid,same=a?got.filter(g=>g.a&&g.a.name===a.name).length:0;
     const pts=a?(b?(same>1?0:KR[a.t]*2):Math.round(KR[a.t]/same)):0;
     n[id]=p.name.slice(0,16);sc[id]=(sc[id]||0)+pts;if(b)bu[id]=1;if(a&&pts>(best[id]?best[id][1]:0))best[id]=[a.name,pts];
     return[id,a?a.name:'',a?a.t:0,same,pts,b?1:0]}).sort((x,y)=>y[4]-x[4]);
-  commit({phase:'show',res,sc,bu,best,n})}
+  commit({phase:'show',res,sc,bu,best,n,pre})}
+// et godkendt svar, der først når frem, mens tavlen vises
+const late=()=>S.pre&&players().some(p=>p.a&&p.a.k===askKey()&&!S.res.some(r=>r[0]===p.pid&&r[1])&&judge(S.q[S.r],p.a));
 const next=()=>commit(S.r+1<S.q.length?{phase:'ask',r:S.r+1,res:[]}:{phase:'end',res:[]});
 
 /* ---------- Ur ---------- */
@@ -195,7 +202,7 @@ setInterval(()=>{if(!R||!S)return;const now=Date.now(),ps=players();
   if(S.phase==='ask'){lay();
     if(now>=dl&&!mine()){const f=$('svar');if(f&&f.value&&dl!==tried){tried=dl;answer(f.value)}}
     if(host()&&(now>dl+2500||ps.every(p=>laid[p.pid])))score();
-  }else if(S.phase==='show'&&host()&&now>dl)next();
+  }else if(S.phase==='show'&&host()){if(late())score(S.pre);else if(now>dl)next()}
   const b=$('tid');if(b)b.style.width=Math.max(0,Math.min(100,(dl-now)/(S.phase==='ask'?S.d:14)/10))+'%';
   const c=$('sek');if(c)c.textContent=Math.max(0,Math.ceil((dl-now)/1000))+' sek.';
 },200);
@@ -245,7 +252,7 @@ function draw(){if(!R||!S)return;const h=host();
     if($('pl'))$('pl').innerHTML=plist(p=>p.a&&p.a.k===key);
   }else if(S.phase==='show'){
     const taken=S.res.map(r=>r[1]),rare=[5,4].flatMap(t=>BODER[S.q[S.r]][t].split(',').map(x=>x.split('/')[0])).filter(x=>!taken.includes(x)).slice(0,24).filter((_,i)=>i%5===S.r%5).slice(0,4);
-    if(show(key+h,`<div class="top"><span>${esc(BODER[S.q[S.r]][0])}</span><span id="sek"></span></div><div class="bar"><i id="tid"></i></div><h2>Fundene på bordet</h2>
+    if(show(key+h+S.res.map(r=>r[0]+r[1]+r[4]),`<div class="top"><span>${esc(BODER[S.q[S.r]][0])}</span><span id="sek"></span></div><div class="bar"><i id="tid"></i></div><h2>Fundene på bordet</h2>
       ${S.res.map(([id,a,t,same,pts,b],i)=>`<div class="find pop ${id===pid?'me':''}" style="animation-delay:${i*.12}s">${a?pic(TIER[t]?t:0):'<span></span>'}<div><b>${a?esc(a):'Intet fund'}</b><small>${nm(id)}${a?', '+(TIER[t]||'').toLowerCase():''}${same>1?`, ${b?'budt op, men':'delt mellem'} ${esc(same)}${b?' fandt det':''}`:b?', budt op':''}</small></div><span class="tag">${esc(pts)} kr.</span></div>`).join('')}
       <p>Der lå også: ${rare.map(esc).join(', ')}.</p>
       ${solo?'':`<p>Stillingen: ${rank().map(([id,n])=>`<b>${nm(id)}</b> ${esc(n)} kr.`).join(', ')}</p>`}
