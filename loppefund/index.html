@@ -43,7 +43,7 @@ label{font-weight:600;display:block}
 @media(max-width:460px){.find{grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px}.find svg{width:44px;height:44px}.tag{font-size:20px}.scale{font-size:13px;grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div class="awn" aria-hidden="true"></div><main id="app"></main>
-<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small><span id="antal"></span>Version 1.2.5</small></footer>
+<footer style="text-align:center;padding:0 16px 24px"><button type="button" class="link" id="opdater" aria-live="polite">Opdatér appen</button><br><small><span id="antal"></span>Version 1.2.6</small></footer>
 <script>window.LOPPE_V="";/* serveren skriver sidens version her */</script><script src="data.js"></script>
 <script>
 {
@@ -84,7 +84,10 @@ const dist=(a,b)=>{ // antal slåfejl; to ombyttede bogstaver tæller som én
     if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1)}
   return d[a.length][b.length]};
 const slack=n=>n<5?0:n<14?1:n<20?2:3; // lange svar må have flere slåfejl
+const forms=n=>{const o=[];if(n.length>2)o.push(n+'en',n+'et',...(n.endsWith('e')?[n+'n',n+'t']:[]));if(n.length>4&&/e[nt]$/.test(n))o.push(n.slice(0,-1),n.slice(0,-2));return o};
 const lookup=(q,s)=>{const n=norm(s).slice(0,60),m=SETS[q];if(!n||!m)return null;if(m.has(n))return m.get(n);
+  if(!BODER[q][0].includes('præcis')){ // Rhin/Rhinen, Seine/Seinen: samme ord i bestemt form
+    const f=new Set();for(const x of forms(n))if(m.has(x))f.add(m.get(x).name);if(f.size===1)return m.get(norm([...f][0]))}
   let best=9,hits=new Set();
   for(const[k,v]of m){const max=slack(Math.min(k.length,n.length));if(!max||Math.abs(k.length-n.length)>max)continue;
     const d=dist(n,k);if(d>max||d>best)continue;if(d<best){best=d;hits=new Set()}hits.add(v.name)}
@@ -154,7 +157,7 @@ const send=()=>{me={pid,name:me.name,...(me.a?{a:me.a}:{}),...(!S||S.phase==='lo
 const commit=x=>{S={...S,...x,v:S.v+1,host:pid};changed();send()};
 const changed=()=>{if(kOf()!==key){
     // runden blev gjort op, før svaret blev sendt: det, der står i feltet, tæller stadig
-    if(S.phase==='show'&&key===askKey()&&me.a?.k!==key){const f=$('svar'),a=f&&lookup(S.q[S.r],f.value);if(a){me.a={k:key,t:a.name,v:a.t,b:byd};setTimeout(send)}}
+    if(S.phase==='show'&&key===askKey()&&me.a?.k!==key){const f=$('svar'),a=f&&lookup(S.q[S.r],f.value);if(a){me.a={k:key,t:a.name,v:a.t,b:byd,w:wrote(f.value,a.name)};setTimeout(send)}}
     key=kOf();if(S.phase!=='show')laid={};if(S.phase==='end'){if(host())tally(S.g);else setTimeout(tally,1500)}dl=Date.now()+(S.phase==='ask'?S.d:14)*1000;if(S.phase==='ask'){markSeen(S.q[S.r]);note='';if(me.a?.k!==key){byd=false;sess('kladde','')}}else if(S.phase!=='show'&&!host()&&R)send()}
   if(!solo)sess('spil',{code,S});draw()};
 const fresh=()=>({v:1,host:pid,phase:'lobby',g:Math.random().toString(36).slice(2,6),r:0,q:[],sc:{},bu:{},best:{},res:[],n:{},d:cfg.d});
@@ -186,13 +189,13 @@ function pick(n){ // først tilfældige, som ingen ved boden har set; derefter t
   return shuffle(q)}
 function start(){commit({...fresh(),v:S.v,phase:'ask',q:pick(cfg.n),d:cfg.d})}
 function score(pre={sc:S.sc,bu:S.bu,best:S.best,n:S.n}){const q=S.q[S.r],k=askKey(),got=[]; // pre: stillingen før runden, så den kan gøres op igen
-  lay();for(const r of S.phase==='show'?S.res:[])if(r[1]&&!laid[r[0]])laid[r[0]]={pid:r[0],name:S.n[r[0]]||'Gæst',a:{k,t:r[1],v:r[2],b:!!r[5]}};
+  lay();for(const r of S.phase==='show'?S.res:[])if(r[1]&&!laid[r[0]])laid[r[0]]={pid:r[0],name:S.n[r[0]]||'Gæst',a:{k,t:r[1],v:r[2],b:!!r[5],w:r[6]}};
   for(const p of inRound()){const a=p.a&&p.a.k===k?judge(q,p.a):null;got.push({p,a,b:!!(a&&p.a.b&&!pre.bu[p.pid])})}
   const sc={...pre.sc},bu={...pre.bu},best={...pre.best},n={...pre.n};
   const res=got.map(({p,a,b})=>{const id=p.pid,same=a?got.filter(g=>g.a&&g.a.name===a.name).length:0;
     const pts=a?(b?(same>1?0:KR[a.t]*2):Math.round(KR[a.t]/same)):0;
     n[id]=p.name.slice(0,16);sc[id]=(sc[id]||0)+pts;if(b)bu[id]=1;if(a&&pts>(best[id]?best[id][1]:0))best[id]=[a.name,pts];
-    return[id,a?a.name:'',a?a.t:0,same,pts,b?1:0]}).sort((x,y)=>y[4]-x[4]);
+    return[id,a?a.name:'',a?a.t:0,same,pts,b?1:0,a&&p.a.w?String(p.a.w).slice(0,40):'']}).sort((x,y)=>y[4]-x[4]);
   commit({phase:'show',res,sc,bu,best,n,pre})}
 // et godkendt svar, der først når frem, mens tavlen vises
 const late=()=>S.pre&&players().some(p=>p.a&&p.a.k===askKey()&&!S.res.some(r=>r[0]===p.pid&&r[1])&&judge(S.q[S.r],p.a));
@@ -212,9 +215,11 @@ setInterval(()=>{if(!R||!S)return;const now=Date.now(),ps=players();
 },200);
 let byd=false,tried=0,view='';
 const mine=()=>me.a&&me.a.k===key;
+// det skrevne vises, når tavlen bruger et andet navn: Swaziland bliver til Eswatini
+const wrote=(w,name)=>{w=String(w||'').trim().slice(0,40);return w&&dist(norm(w),norm(name))>2&&!norm(name).includes(norm(w))?w:''};
 function answer(t){const a=lookup(S.q[S.r],t);
   if(!a){note=t.trim()?'„'+t.trim().slice(0,40)+'“ er ikke på vores liste. Prøv et andet fund.':'Skriv et svar først.';const m=$('besked');if(m)m.textContent=note;$('svar')?.select();return}
-  me.a={k:key,t:a.name,v:a.t,b:byd};send();draw()}
+  me.a={k:key,t:a.name,v:a.t,b:byd,w:wrote(t,a.name)};send();draw()}
 
 /* ---------- Skærme ---------- */
 const scale=()=>`<div class="scale">${TIER.map((n,i)=>`<div>${pic(i)}<span class="num">${KR[i]} kr.</span>${n}</div>`).join('')}</div>`;
@@ -247,7 +252,7 @@ function draw(){if(!R||!S)return;const h=host();
   }else if(S.phase==='ask'){const m=mine();
     if(show(key+!!m,`<div class="top"><span>Spørgsmål ${S.r+1} af ${S.q.length}</span><span id="sek"></span></div><div class="bar"><i id="tid"></i></div>
       <h2>${esc(BODER[S.q[S.r]][0])}</h2>
-      ${m?`<div class="find me pop" style="margin-top:24px">${pic(TIER[me.a.v]?me.a.v:0)}<div><b>${esc(me.a.t)}</b><small>${me.a.b?'Du har budt op. Nu må ingen andre have det.':'Dit fund er lagt på bordet.'}</small></div></div>`
+      ${m?`<div class="find me pop" style="margin-top:24px">${pic(TIER[me.a.v]?me.a.v:0)}<div><b>${esc(me.a.t)}</b><small>${me.a.w?`Du skrev „${esc(me.a.w)}“. Det er det samme. `:''}${me.a.b?'Du har budt op. Nu må ingen andre have det.':'Dit fund er lagt på bordet.'}</small></div></div>`
       :`<form id="f"><div class="row"><input id="svar" class="grow" style="width:auto" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dit svar" placeholder="Skriv ét svar"><button>Læg på bordet</button></div>
       ${solo?'':`<button type="button" id="byd" class="alt" aria-pressed="${byd}" ${S.bu[pid]?'disabled':''}>${S.bu[pid]?'Du har allerede budt op':'Byd op: dobbelt eller 0 kr.'}</button>`}</form><p class="msg" id="besked" role="status">${esc(note)}</p>`}
       ${solo?'':'<p>Har lagt et fund på bordet:</p><ul class="pl" id="pl"></ul>'}<button class="link" id="ud">Forlad boden</button>`)){
@@ -257,7 +262,7 @@ function draw(){if(!R||!S)return;const h=host();
   }else if(S.phase==='show'){
     const taken=S.res.map(r=>r[1]),rare=[5,4].flatMap(t=>BODER[S.q[S.r]][t].split(',').map(x=>x.split('/')[0])).filter(x=>!taken.includes(x)).slice(0,24).filter((_,i)=>i%5===S.r%5).slice(0,4);
     if(show(key+h+S.res.map(r=>r[0]+r[1]+r[4]),`<div class="top"><span>${esc(BODER[S.q[S.r]][0])}</span><span id="sek"></span></div><div class="bar"><i id="tid"></i></div><h2>Fundene på bordet</h2>
-      ${S.res.map(([id,a,t,same,pts,b],i)=>`<div class="find pop ${id===pid?'me':''}" style="animation-delay:${i*.12}s">${a?pic(TIER[t]?t:0):'<span></span>'}<div><b>${a?esc(a):'Intet fund'}</b><small>${nm(id)}${a?', '+(TIER[t]||'').toLowerCase():''}${same>1?`, ${b?'budt op, men':'delt mellem'} ${esc(same)}${b?' fandt det':''}`:b?', budt op':''}</small></div><span class="tag">${esc(pts)} kr.</span></div>`).join('')}
+      ${S.res.map(([id,a,t,same,pts,b,w],i)=>`<div class="find pop ${id===pid?'me':''}" style="animation-delay:${i*.12}s">${a?pic(TIER[t]?t:0):'<span></span>'}<div><b>${a?esc(a):'Intet fund'}</b><small>${nm(id)}${w?` skrev „${esc(w)}“`:''}${a?', '+(TIER[t]||'').toLowerCase():''}${same>1?`, ${b?'budt op, men':'delt mellem'} ${esc(same)}${b?' fandt det':''}`:b?', budt op':''}</small></div><span class="tag">${esc(pts)} kr.</span></div>`).join('')}
       <p>Der lå også: ${rare.map(esc).join(', ')}.</p>
       ${solo?'':`<p>Stillingen: ${rank().map(([id,n])=>`<b>${nm(id)}</b> ${esc(n)} kr.`).join(', ')}</p>`}
       ${h?`<button id="nx">${S.r+1<S.q.length?'Næste spørgsmål':'Gør kassen op'}</button>`:''} <div><button class="link" id="ud">Forlad boden</button></div>`)){quit();if(h)$('nx').onclick=next}
